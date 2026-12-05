@@ -121,15 +121,15 @@ fn public_issuer(req: &Request) -> Result<String, AppError> {
         .unwrap_or("");
     let region = std::env::var("AWS_REGION").unwrap_or_else(|_| "sa-east-1".to_owned());
     let suffix = format!(".execute-api.{region}.amazonaws.com");
-    let api_id = host
-        .strip_suffix(&suffix)
-        .filter(|api_id| {
-            (8..=32).contains(&api_id.len())
-                && api_id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        })
-        .ok_or(AppError::InvalidRequest)?;
+    let valid_api_host = host.strip_suffix(&suffix).is_some_and(|api_id| {
+        (8..=32).contains(&api_id.len())
+            && api_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    });
+    if !valid_api_host {
+        return Err(AppError::InvalidRequest);
+    }
     let stage = std::env::var("API_STAGE").unwrap_or_else(|_| "prod".to_owned());
     Ok(format!("https://{host}/{stage}"))
 }
