@@ -9,7 +9,7 @@ pub mod dashboard;
 pub mod library;
 pub mod progress;
 
-use lambda_http::{Body, Request, Response};
+use lambda_http::{Body, Response};
 use shared::auth::AuthenticatedUser;
 use std::error::Error;
 
@@ -19,7 +19,7 @@ pub async fn dispatch(
     body: &str,
     user_id: &str,
 ) -> Result<Response<Body>, Box<dyn Error + Send + Sync>> {
-    let mut request = Request::builder()
+    let mut request = lambda_http::http::Request::builder()
         .method(method)
         .uri(uri)
         .body(Body::Text(body.to_owned()))?;
