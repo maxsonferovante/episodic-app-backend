@@ -7,6 +7,7 @@ pub struct GoogleTokenPayload {
     pub email: String,
     pub name: String,
     pub picture: Option<String>,
+    pub nonce: Option<String>,
 }
 
 fn base_url() -> String {
@@ -19,7 +20,9 @@ fn expected_audience() -> String {
     std::env::var("GOOGLE_CLIENT_ID").unwrap_or_default()
 }
 
-pub async fn validate_google_token(token: &str) -> Result<GoogleTokenPayload, Box<dyn std::error::Error + Send + Sync>> {
+pub async fn validate_google_token(
+    token: &str,
+) -> Result<GoogleTokenPayload, Box<dyn std::error::Error + Send + Sync>> {
     let client = Client::new();
     let resp: serde_json::Value = client
         .get(format!("{}/tokeninfo", base_url()))
@@ -30,7 +33,8 @@ pub async fn validate_google_token(token: &str) -> Result<GoogleTokenPayload, Bo
         .await?;
 
     if resp.get("error").is_some() {
-        let msg = resp.get("error_description")
+        let msg = resp
+            .get("error_description")
             .or(resp.get("error"))
             .and_then(|v| v.as_str())
             .unwrap_or("unknown error");
@@ -65,6 +69,13 @@ pub async fn validate_google_token(token: &str) -> Result<GoogleTokenPayload, Bo
         sub,
         email,
         name: resp["name"].as_str().unwrap_or("").to_string(),
-        picture: resp.get("picture").and_then(|v| v.as_str()).map(|s| s.to_string()),
+        picture: resp
+            .get("picture")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+        nonce: resp
+            .get("nonce")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned),
     })
 }

@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 
 const ACCESS_TOKEN_TTL_SECS: usize = 60 * 60;
 const REFRESH_TOKEN_TTL_SECS: usize = 30 * 24 * 60 * 60;
-const MCP_ACCESS_TOKEN_TTL_SECS: usize = 60 * 60;
-const MCP_REFRESH_TOKEN_TTL_SECS: usize = 30 * 24 * 60 * 60;
+const MCP_ACCESS_TOKEN_TTL_SECS: usize = 30 * 24 * 60 * 60;
+const MCP_LOGIN_STATE_TTL_SECS: usize = 10 * 60;
 
 /// A verified identity attached by an in-process adapter. HTTP callers cannot
 /// set request extensions, so this cannot be forged over the public API.
@@ -41,6 +41,61 @@ pub struct McpClaims {
     pub token_type: String,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct McpLoginStateClaims {
+    pub exp: usize,
+    pub iat: usize,
+    pub iss: String,
+    pub aud: String,
+    pub scope: String,
+    pub nonce: String,
+    pub token_type: String,
+}
+
+pub fn encode_mcp_login_state(
+    issuer: &str,
+    audience: &str,
+    scopes: &str,
+    nonce: &str,
+    secret: &[u8],
+) -> Result<String, jsonwebtoken::errors::Error> {
+    let now = chrono::Utc::now().timestamp() as usize;
+    let claims = McpLoginStateClaims {
+        exp: now + MCP_LOGIN_STATE_TTL_SECS,
+        iat: now,
+        iss: issuer.to_owned(),
+        aud: audience.to_owned(),
+        scope: scopes.to_owned(),
+        nonce: nonce.to_owned(),
+        token_type: "mcp_login_state".to_owned(),
+    };
+    encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(secret),
+    )
+}
+
+pub fn verify_mcp_login_state(
+    token: &str,
+    issuer: &str,
+    audience: &str,
+    secret: &[u8],
+) -> Result<McpLoginStateClaims, jsonwebtoken::errors::Error> {
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
+    validation.set_issuer(&[issuer]);
+    validation.set_audience(&[audience]);
+    let data =
+        decode::<McpLoginStateClaims>(token, &DecodingKey::from_secret(secret), &validation)?;
+    if data.claims.token_type != "mcp_login_state" {
+        return Err(jsonwebtoken::errors::Error::from(
+            jsonwebtoken::errors::ErrorKind::InvalidToken,
+        ));
+    }
+    Ok(data.claims)
+}
+
 pub fn encode_mcp_access_token(
     user_id: &str,
     email: &str,
@@ -57,26 +112,6 @@ pub fn encode_mcp_access_token(
         scopes,
         "mcp_access",
         MCP_ACCESS_TOKEN_TTL_SECS,
-        secret,
-    )
-}
-
-pub fn encode_mcp_refresh_token(
-    user_id: &str,
-    email: &str,
-    issuer: &str,
-    audience: &str,
-    scopes: &str,
-    secret: &[u8],
-) -> Result<String, jsonwebtoken::errors::Error> {
-    encode_mcp_token(
-        user_id,
-        email,
-        issuer,
-        audience,
-        scopes,
-        "mcp_refresh",
-        MCP_REFRESH_TOKEN_TTL_SECS,
         secret,
     )
 }
@@ -116,15 +151,6 @@ pub fn verify_mcp_access_token(
     secret: &[u8],
 ) -> Result<McpClaims, jsonwebtoken::errors::Error> {
     verify_mcp_token(token, issuer, audience, "mcp_access", secret)
-}
-
-pub fn verify_mcp_refresh_token(
-    token: &str,
-    issuer: &str,
-    audience: &str,
-    secret: &[u8],
-) -> Result<McpClaims, jsonwebtoken::errors::Error> {
-    verify_mcp_token(token, issuer, audience, "mcp_refresh", secret)
 }
 
 fn verify_mcp_token(

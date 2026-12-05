@@ -1,10 +1,10 @@
 use lambda_http::{Body, Request, Response};
-use shared::error::{AppError, error_response, app_error_response, add_cors};
-use shared::models::user::{GoogleLoginRequest, RefreshRequest};
-use shared::auth::{encode_access_token, encode_refresh_token, verify_refresh_token};
-use shared::db::{get_client, get_user_by_email, create_user, get_user_by_id};
-use shared::id;
 use serde_json::json;
+use shared::auth::{encode_access_token, encode_refresh_token, verify_refresh_token};
+use shared::db::{create_user, get_client, get_user_by_email, get_user_by_id};
+use shared::error::{add_cors, app_error_response, error_response, AppError};
+use shared::id;
+use shared::models::user::{GoogleLoginRequest, RefreshRequest};
 
 use crate::google::validate_google_token;
 
@@ -19,19 +19,23 @@ fn get_table_name() -> Result<String, AppError> {
         .map_err(|_| AppError::Internal("DYNAMODB_TABLE_NAME not set".into()))
 }
 
-pub async fn handle_request(req: Request) -> Result<Response<Body>, Box<dyn std::error::Error + Send + Sync>> {
+pub async fn handle_request(
+    req: Request,
+) -> Result<Response<Body>, Box<dyn std::error::Error + Send + Sync>> {
     let method = req.method().as_str();
     let path = req.uri().path();
 
-    let result = match method {
-        "POST" if path.ends_with("/auth/google") => handle_google_login(req).await,
-        "POST" if path.ends_with("/auth/refresh") => handle_refresh(req).await,
-        _ => Err(AppError::Internal("Not found".into())),
-    };
-
-    match result {
-        Ok(resp) => Ok(resp),
-        Err(e) => Ok(app_error_response(e)),
+    match (method, path) {
+        ("GET", p) if p.ends_with("/auth/mcp/callback") => oauth::callback(req).await,
+        ("POST", p) if p.ends_with("/auth/google") => Ok(match handle_google_login(req).await {
+            Ok(response) => response,
+            Err(error) => app_error_response(error),
+        }),
+        ("POST", p) if p.ends_with("/auth/refresh") => Ok(match handle_refresh(req).await {
+            Ok(response) => response,
+            Err(error) => app_error_response(error),
+        }),
+        _ => Ok(app_error_response(AppError::Internal("Not found".into()))),
     }
 }
 
@@ -46,32 +50,11 @@ async fn handle_google_login(req: Request) -> Result<Response<Body>, AppError> {
     let login_req: GoogleLoginRequest = serde_json::from_str(&body_str)
         .map_err(|_| AppError::Internal("Invalid request body".into()))?;
 
-    let google_user = validate_google_token(&login_req.id_token).await
+    let google_user = validate_google_token(&login_req.id_token)
+        .await
         .map_err(|e| AppError::InvalidCredentials)?;
 
-    let table = get_table_name()?;
-    let client = get_client().await;
-
-    let user = match get_user_by_email(&client, &table, &google_user.email).await
-        .map_err(|e| AppError::Internal(e.to_string()))?
-    {
-        Some(existing) => existing,
-        None => {
-            let now = chrono::Utc::now().to_rfc3339();
-            let new_user = shared::models::user::User {
-                id: id::generate("usr"),
-                email: google_user.email,
-                name: google_user.name,
-                avatar_url: google_user.picture,
-                provider: "google".to_string(),
-                created_at: now.clone(),
-                updated_at: now,
-            };
-            create_user(&client, &table, &new_user).await
-                .map_err(|e| AppError::Internal(e.to_string()))?;
-            new_user
-        }
-    };
+    let user = get_or_create_google_user(google_user).await?;
 
     let secret = get_jwt_secret()?;
     let access_token = encode_access_token(&user.id, &user.email, &secret)
@@ -99,6 +82,35 @@ async fn handle_google_login(req: Request) -> Result<Response<Body>, AppError> {
     Ok(resp)
 }
 
+pub(crate) async fn get_or_create_google_user(
+    google_user: crate::google::GoogleTokenPayload,
+) -> Result<shared::models::user::User, AppError> {
+    let table = get_table_name()?;
+    let client = get_client().await;
+    match get_user_by_email(&client, &table, &google_user.email)
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+    {
+        Some(existing) => Ok(existing),
+        None => {
+            let now = chrono::Utc::now().to_rfc3339();
+            let new_user = shared::models::user::User {
+                id: id::generate("usr"),
+                email: google_user.email,
+                name: google_user.name,
+                avatar_url: google_user.picture,
+                provider: "google".to_string(),
+                created_at: now.clone(),
+                updated_at: now,
+            };
+            create_user(&client, &table, &new_user)
+                .await
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+            Ok(new_user)
+        }
+    }
+}
+
 async fn handle_refresh(req: Request) -> Result<Response<Body>, AppError> {
     let body = req.body();
     let body_str = match body {
@@ -117,7 +129,8 @@ async fn handle_refresh(req: Request) -> Result<Response<Body>, AppError> {
     let table = get_table_name()?;
     let client = get_client().await;
 
-    let user = match get_user_by_id(&client, &table, &claims.sub).await
+    let user = match get_user_by_id(&client, &table, &claims.sub)
+        .await
         .map_err(|e| AppError::Internal(e.to_string()))?
     {
         Some(u) => u,
