@@ -107,15 +107,16 @@ cargo build --workspace
 Base URL: `https://<api-id>.execute-api.<region>.amazonaws.com/prod`
 (the infra repo exposes it as `api_endpoint`).
 
-Authenticated endpoints expect `Authorization: Bearer <accessToken>`. Every
-route except `POST /api/v1/auth/google` and `POST /api/v1/auth/refresh` goes
-through the API Gateway JWT authorizer, so the backend always resolves the
-caller's user id.
+Authenticated endpoints expect `Authorization: Bearer <accessToken>`. Domain
+routes go through the API Gateway JWT authorizer. The auth routes and MCP token
+exchange are public at API Gateway; `/auth/mcp-token` independently validates
+the app access token before issuing an audience-bound MCP token.
 
 | Method | Path | Description |
 | --- | --- | --- |
 | POST | `/api/v1/auth/google` | Exchange a Google `id_token` for JWTs |
 | POST | `/api/v1/auth/refresh` | Refresh an access token |
+| POST | `/api/v1/auth/mcp-token` | Exchange an app access token for a scoped, audience-bound MCP token — `{ "scopes": ["episodic:read"] }` |
 | GET | `/api/v1/series/search?q=&page=` | Search series (each item carries `inLibrary`) |
 | GET | `/api/v1/series/{id}` | Series detail (accepts `1399` or `ser_1399`, carries `inLibrary`) |
 | GET | `/api/v1/series/{id}/seasons` | Season list |
