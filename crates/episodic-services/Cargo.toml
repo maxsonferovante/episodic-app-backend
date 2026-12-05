@@ -1,0 +1,13 @@
+[package]
+name = "episodic-services"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+shared.workspace = true
+lambda_http.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true

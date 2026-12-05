@@ -107,15 +107,18 @@ cargo build --workspace
 Base URL: `https://<api-id>.execute-api.<region>.amazonaws.com/prod`
 (the infra repo exposes it as `api_endpoint`).
 
-Authenticated endpoints expect `Authorization: Bearer <accessToken>`. Every
-route except `POST /api/v1/auth/google` and `POST /api/v1/auth/refresh` goes
-through the API Gateway JWT authorizer, so the backend always resolves the
-caller's user id.
+Authenticated endpoints expect `Authorization: Bearer <accessToken>`. Domain
+routes go through the API Gateway JWT authorizer. Auth and MCP OAuth routes are
+public at API Gateway; MCP authorization validates the app access token,
+registered redirect URI and PKCE challenge before issuing a one-time code.
 
 | Method | Path | Description |
 | --- | --- | --- |
 | POST | `/api/v1/auth/google` | Exchange a Google `id_token` for JWTs |
 | POST | `/api/v1/auth/refresh` | Refresh an access token |
+| POST | `/api/v1/auth/mcp/register` | Dynamically register a public MCP OAuth client |
+| POST | `/api/v1/auth/mcp/authorize` | Create a short-lived PKCE authorization code from an authenticated app session |
+| POST | `/api/v1/auth/mcp-token` | Exchange an authorization code or refresh token for MCP tokens |
 | GET | `/api/v1/series/search?q=&page=` | Search series (each item carries `inLibrary`) |
 | GET | `/api/v1/series/{id}` | Series detail (accepts `1399` or `ser_1399`, carries `inLibrary`) |
 | GET | `/api/v1/series/{id}/seasons` | Season list |
