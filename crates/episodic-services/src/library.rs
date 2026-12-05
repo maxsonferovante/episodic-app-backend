@@ -170,7 +170,12 @@ async fn handle_list_library(req: Request) -> Result<Response<Body>, AppError> {
 
             let watched = watched_counts.get(&item.series_id).copied().unwrap_or(0);
             let total = meta.map(|m| m.total_episodes).unwrap_or(0);
-            let percentage = shared::models::progress::completion_percentage(watched, total);
+            // A stale or missing catalog total must not turn into an
+            // impossible `60 of 24` count or a misleading 100% completion.
+            let progress_is_consistent = total > 0 && watched <= total;
+            let total_for_response = progress_is_consistent.then_some(total);
+            let percentage = progress_is_consistent
+                .then(|| shared::models::progress::completion_percentage(watched, total));
 
             json!({
                 "id": item.id,
@@ -183,7 +188,7 @@ async fn handle_list_library(req: Request) -> Result<Response<Body>, AppError> {
                 "firstAirDate": first_air_date,
                 "status": status,
                 "watchedEpisodes": watched,
-                "totalEpisodes": total,
+                "totalEpisodes": total_for_response,
                 "percentage": percentage,
             })
         })

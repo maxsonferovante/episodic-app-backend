@@ -534,8 +534,11 @@ fn build_series_response(
         })
     }).collect();
 
-    let percentage =
-        shared::models::progress::completion_percentage(watched_episodes, total_episodes);
+    // Do not claim completion when the canonical total is missing or stale.
+    // The client can still show the known watched count while catalog totals
+    // refresh.
+    let percentage = (total_episodes > 0 && watched_episodes <= total_episodes)
+        .then(|| shared::models::progress::completion_percentage(watched_episodes, total_episodes));
 
     let mut resp = json!({
         "id": series.id,
