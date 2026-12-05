@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/shared",
+    "crates/episodic-services",
     "crates/cursor-crypto",
     "crates/google-auth-lambda",
     "crates/authorizer-lambda",
@@ -45,6 +46,7 @@ futures = "0.3"
 
 # Shared crate
 shared = { path = "crates/shared" }
+episodic-services = { path = "crates/episodic-services" }
 
 # Pure-Rust Fernet-compatible token crypto (no OpenSSL)
 cursor-crypto = { path = "crates/cursor-crypto" }

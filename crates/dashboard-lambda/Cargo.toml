@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 shared.workspace = true
+episodic-services.workspace = true
 lambda_http.workspace = true
 tokio.workspace = true
 serde.workspace = true
