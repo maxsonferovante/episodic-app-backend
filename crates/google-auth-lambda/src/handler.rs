@@ -1,12 +1,13 @@
 use aws_sdk_dynamodb::types::AttributeValue;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use lambda_http::http::StatusCode;
 use lambda_http::{Body, Request, Response};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use shared::auth::{encode_access_token, encode_refresh_token, verify_refresh_token};
 use shared::db::{create_user, get_client, get_user_by_email, get_user_by_id};
-use shared::error::{add_cors, app_error_response, error_response, AppError};
+use shared::error::{add_cors, app_error_response, AppError};
 use shared::id;
 use shared::models::user::{GoogleLoginRequest, RefreshRequest};
 use std::collections::HashMap;
@@ -207,15 +208,12 @@ async fn handle_mcp_register(req: Request) -> Result<Response<Body>, AppError> {
             .token_endpoint_auth_method
             .as_deref()
             .is_some_and(|value| value != "none")
-        || input
-            .grant_types
-            .as_ref()
-            .is_some_and(|values| {
-                !values.iter().any(|v| v == "authorization_code")
-                    || values
-                        .iter()
-                        .any(|value| !matches!(value.as_str(), "authorization_code" | "refresh_token"))
-            })
+        || input.grant_types.as_ref().is_some_and(|values| {
+            !values.iter().any(|v| v == "authorization_code")
+                || values
+                    .iter()
+                    .any(|value| !matches!(value.as_str(), "authorization_code" | "refresh_token"))
+        })
         || input
             .response_types
             .as_ref()
@@ -457,17 +455,17 @@ fn oauth_json_response(status: u16, value: serde_json::Value) -> Result<Response
 fn oauth_error_response(error: AppError) -> Response<Body> {
     let (status, code, description) = match error {
         AppError::AuthenticationRequired | AppError::InvalidCredentials => (
-            http::StatusCode::UNAUTHORIZED,
+            StatusCode::UNAUTHORIZED,
             "invalid_grant",
             "The authorization grant is invalid, expired, or already used.",
         ),
         AppError::InvalidRequest => (
-            http::StatusCode::BAD_REQUEST,
+            StatusCode::BAD_REQUEST,
             "invalid_request",
             "The token request is invalid.",
         ),
         _ => (
-            http::StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
             "The token request could not be completed.",
         ),
@@ -534,7 +532,7 @@ async fn handle_google_login(req: Request) -> Result<Response<Body>, AppError> {
 
     let google_user = validate_google_token(&login_req.id_token)
         .await
-        .map_err(|e| AppError::InvalidCredentials)?;
+        .map_err(|_| AppError::InvalidCredentials)?;
 
     let user = get_or_create_google_user(google_user).await?;
 
