@@ -102,7 +102,7 @@ async fn handle_mcp_token(req: Request) -> Result<Response<Body>, AppError> {
     let client_id = input.client_id.as_deref().ok_or(AppError::InvalidRequest)?;
     let secret = get_jwt_secret()?;
     let issuer = oauth_issuer()?;
-    let audience = format!("{}/mcp", public_api_base(&req)?);
+    let audience = mcp_resource(&req)?;
 
     if grant_type == "refresh_token" {
         let refresh_token = input
@@ -292,7 +292,7 @@ async fn handle_mcp_authorize(req: Request) -> Result<Response<Body>, AppError> 
         || input.state.len() < 16
         || input.state.len() > 512
         || input.code_challenge.len() != 43
-        || input.resource != format!("{}/mcp", public_api_base(&req)?)
+        || input.resource != mcp_resource(&req)?
     {
         return Err(AppError::InvalidRequest);
     }
@@ -502,6 +502,22 @@ fn public_api_base(req: &Request) -> Result<String, AppError> {
     }
     let stage = std::env::var("API_STAGE").unwrap_or_else(|_| "prod".to_owned());
     Ok(format!("https://{host}/{stage}"))
+}
+
+fn mcp_resource(req: &Request) -> Result<String, AppError> {
+    if let Ok(resource) = std::env::var("MCP_RESOURCE") {
+        let parsed = url::Url::parse(&resource)
+            .map_err(|_| AppError::Internal("Invalid MCP_RESOURCE".to_owned()))?;
+        if parsed.scheme() != "https"
+            || parsed.host_str().is_none()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err(AppError::Internal("Invalid MCP_RESOURCE".to_owned()));
+        }
+        return Ok(resource.trim_end_matches('/').to_owned());
+    }
+    Ok(format!("{}/mcp", public_api_base(req)?))
 }
 
 fn oauth_issuer() -> Result<String, AppError> {
