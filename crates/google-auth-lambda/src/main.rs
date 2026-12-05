@@ -1,7 +1,6 @@
 use lambda_http::{run, service_fn};
 
 mod google;
-mod oauth;
 mod handler;
 
 #[tokio::main]

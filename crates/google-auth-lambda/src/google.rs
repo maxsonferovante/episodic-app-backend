@@ -7,7 +7,6 @@ pub struct GoogleTokenPayload {
     pub email: String,
     pub name: String,
     pub picture: Option<String>,
-    pub nonce: Option<String>,
 }
 
 fn base_url() -> String {
@@ -73,9 +72,5 @@ pub async fn validate_google_token(
             .get("picture")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string()),
-        nonce: resp
-            .get("nonce")
-            .and_then(|v| v.as_str())
-            .map(str::to_owned),
     })
 }
